@@ -1,17 +1,12 @@
 using Cadmus.Api.Services;
 using Cadmus.Api.Services.Seeding;
 using Cadmus.Core;
-using Fusi.Api.Auth.Models;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using System.Diagnostics;
 using Cadmus.Core.Config;
 using Cadmus.Seed;
-using Fusi.Api.Auth.Services;
-using System.Text.Json;
 using Serilog.Events;
-using Microsoft.AspNetCore.HttpOverrides;
 using Scalar.AspNetCore;
 using Cadmus.Api.Controllers;
 using Cadmus.Api.Config.Services;
@@ -56,55 +51,6 @@ public static class Program
     }
 
     /// <summary>
-    /// Configures the services.
-    /// </summary>
-    /// <param name="services">The services.</param>
-    public static void ConfigureServices(IServiceCollection services,
-        IConfiguration config, IHostEnvironment hostEnvironment)
-    {
-        // configuration
-        services.AddSingleton(_ => config);
-        ServiceConfigurator.ConfigureOptionsServices(services, config);
-
-        // security
-        ServiceConfigurator.ConfigureCorsServices(services, config);
-        ServiceConfigurator.ConfigureRateLimiterService(services, config, hostEnvironment);
-        ServiceConfigurator.ConfigureAuthServices(services, config);
-
-        // proxy
-        services.AddHttpClient();
-        services.AddResponseCaching();
-
-        // API controllers
-        services.AddControllers();
-        // camel-case JSON in response
-        services.AddMvc()
-            // https://docs.microsoft.com/en-us/aspnet/core/migration/22-to-30?view=aspnetcore-2.2&tabs=visual-studio#jsonnet-support
-            .AddJsonOptions(options =>
-            {
-                options.JsonSerializerOptions.PropertyNamingPolicy =
-                    JsonNamingPolicy.CamelCase;
-            });
-
-        // framework services
-        // IMemoryCache: https://docs.microsoft.com/en-us/aspnet/core/performance/caching/memory
-        services.AddMemoryCache();
-
-        // user repository service
-        services.AddScoped<IUserRepository<NamedUser>,
-            UserRepository<NamedUser, IdentityRole>>();
-
-        // messaging
-        ServiceConfigurator.ConfigureMessagingServices(services);
-
-        // logging
-        ServiceConfigurator.ConfigureLogging(services);
-
-        // app services
-        ConfigureAppServices(services, config);
-    }
-
-    /// <summary>
     /// Entry point.
     /// </summary>
     /// <param name="args">The arguments.</param>
@@ -145,52 +91,13 @@ public static class Program
 
             WebApplication app = builder.Build();
 
-            // forward headers for use with an eventual reverse proxy
-            app.UseForwardedHeaders(new ForwardedHeadersOptions
-            {
-                ForwardedHeaders = ForwardedHeaders.XForwardedFor
-                    | ForwardedHeaders.XForwardedProto
-            });
-
-            // development or production
-            if (builder.Environment.IsDevelopment())
-            {
-                app.UseDeveloperExceptionPage();
-            }
-            else
-            {
-                // https://docs.microsoft.com/en-us/aspnet/core/security/enforcing-ssl?view=aspnetcore-5.0&tabs=visual-studio
-                app.UseExceptionHandler("/Error");
-                if (config.GetValue<bool>("Server:UseHSTS"))
-                {
-                    Console.WriteLine("HSTS: yes");
-                    app.UseHsts();
-                }
-                else
-                {
-                    Console.WriteLine("HSTS: no");
-                }
-            }
-
-            // HTTPS redirection
-            if (config.GetValue<bool>("Server:UseHttpsRedirection"))
-            {
-                Console.WriteLine("HttpsRedirection: yes");
-                app.UseHttpsRedirection();
-            }
-            else
-            {
-                Console.WriteLine("HttpsRedirection: no");
-            }
-
-            // CORS
-            app.UseCors("CorsPolicy");
-            // rate limiter
-            if (!config.GetValue<bool>("RateLimit:IsDisabled"))
-                app.UseRateLimiter();
-            // authentication
-            app.UseAuthentication();
-            app.UseAuthorization();
+            // security pipeline (see ServiceConfigurator.UseSecurityPipeline in
+            // Cadmus.Api.Config): forwarded headers, security headers, exception
+            // handler, HTTPS (HSTS and redirection), CORS, authentication, rate
+            // limiter, authorization. It is configured via the ForwardedHeaders,
+            // SecurityHeaders, Server, AllowedOrigins and RateLimit settings: see
+            // the Cadmus deployment documentation.
+            ServiceConfigurator.UseSecurityPipeline(app, config);
             // proxy
             app.UseResponseCaching();
 
